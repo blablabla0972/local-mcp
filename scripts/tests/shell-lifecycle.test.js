@@ -920,3 +920,56 @@ test("Issue #17: repo-wide windowsHide:true gate, run_command .cmd/bat & Electro
   assert.equal(diagRes.isError, undefined);
   assert.equal(diagRes.structuredContent.path, await realpath(dir));
 });
+
+test("opt-in Hyprland backend advertises foreground controls and enforces permissions", { skip: process.platform !== "linux" }, async (t) => {
+  const { createDesktopCuaTools } = await import("../../src/tools/desktop-cua.js");
+  const dir = await temporary(t);
+  const old = process.env.LOCALMCP_HYPRLAND_TOOLS;
+  process.env.LOCALMCP_HYPRLAND_TOOLS = "1";
+  t.after(() => {
+    if (old === undefined) delete process.env.LOCALMCP_HYPRLAND_TOOLS;
+    else process.env.LOCALMCP_HYPRLAND_TOOLS = old;
+  });
+  const config = createRuntimeConfig({
+    cwd: dir,
+    env: { SECRET_KEY: "test-key", ALLOW_GUI: "1", ALLOW_SCREENSHOT: "1" },
+  });
+  const [inspect, act] = createDesktopCuaTools({ config, auth: createAuthService({ config }) });
+  const ctx = { authContext: { kind: "secret-key" } };
+  const listed = await inspect.handler({ action: "list_tools" }, ctx);
+  assert.equal(listed.structuredContent.backend, "hyprland");
+  assert.deepEqual(listed.structuredContent.allowedActTools, ["bring_to_front", "type_text", "press_key"]);
+  config.state.allowGui = false;
+  await assert.rejects(act.handler({ tool: "bring_to_front", arguments: { address: "0x1" } }, ctx), /ALLOW_GUI is disabled/);
+});
+
+test("Hyprland backend refuses input to a non-foreground target", { skip: process.platform !== "linux" }, async (t) => {
+  const { actHyprland, inspectHyprland } = await import("../../src/tools/hyprland.js");
+  const dir = await temporary(t);
+  const saved = {};
+  const values = {
+    PATH: dir + ":" + process.env.PATH,
+    WAYLAND_DISPLAY: "wayland-test",
+    XDG_RUNTIME_DIR: dir,
+    HYPRLAND_INSTANCE_SIGNATURE: "test",
+  };
+  for (const [key, value] of Object.entries(values)) {
+    saved[key] = process.env[key];
+    process.env[key] = value;
+  }
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  await writeFile(path.join(dir, "systemctl"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  await writeFile(path.join(dir, "hyprctl"), "#!/bin/sh\ncase \"$2\" in\nactivewindow) echo '{\"address\":\"0x1\"}';;\nclients) echo '[{\"address\":\"0x1\",\"class\":\"test\"}]';;\n*) exit 1;;\nesac\n", { mode: 0o700 });
+  await writeFile(path.join(dir, "wtype"), "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$XDG_RUNTIME_DIR/input.log\"\n", { mode: 0o700 });
+  const windows = await inspectHyprland("list_windows", {});
+  assert.equal(windows.structuredContent.windows.length, 1);
+  await assert.rejects(actHyprland("type_text", { address: "0x2", text: "test" }), /not the currently focused window/);
+  assert.equal(existsSync(path.join(dir, "input.log")), false);
+  await actHyprland("type_text", { address: "0x1", text: "-test" });
+  assert.equal(await readFile(path.join(dir, "input.log"), "utf8"), "--\n-test\n");
+});

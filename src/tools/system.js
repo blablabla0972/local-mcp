@@ -1,5 +1,6 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { useHyprland, hyprlandEnvironment } from "./hyprland.js";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -1319,6 +1320,8 @@ $bitmap.Dispose()
             if (capRes.exitCode !== 0) {
               throw new Error(capRes.stderr.text || "Screenshot PowerShell script failed.");
             }
+          } else if (useHyprland()) {
+            await execFileAsync("grim", [outFile], { env: await hyprlandEnvironment(), windowsHide: true, timeout: 15000 });
           } else {
             throw new Error(`Screenshot capture is not supported on ${config.state.platform}.`);
           }
@@ -1382,7 +1385,7 @@ $bitmap.Dispose()
             throw new Error(openRes.stderr.text || "Failed to open target.");
           }
         } else {
-          await execFileAsync("xdg-open", [resolvedTarget], { timeout: 10000, windowsHide: true });
+          await execFileAsync("xdg-open", [resolvedTarget], { timeout: 10000, windowsHide: true, ...(useHyprland() ? { env: await hyprlandEnvironment() } : {}) });
         }
         const payload = { ok: true, target: resolvedTarget, ...(background ? { background: true } : {}) };
         return okResult(JSON.stringify(payload), payload);

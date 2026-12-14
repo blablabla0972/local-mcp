@@ -204,11 +204,12 @@ async function runServer(config, profileHome = home, instanceId = "cli", t = (en
   let isLocal = config.tunnel === "local";
   const key = config.secretKey || randomUUID();
   const full = config.mode === "full" ? "1" : "0";
+  const hyprland = process.platform === "linux" && process.env.LOCALMCP_HYPRLAND_TOOLS === "1" ? full : "0";
   Object.assign(process.env, { PORT: String(boundPort), CONNECTION_MODE: isLocal ? "local" : "tunnel", MCP_PATH: "/mcp",
     PUBLIC_MCP_URL: "", DOTENV_CONFIG_PATH: file("unused-" + key, profileHome), SECRET_KEY: key, LOCAL_CONTROL_ROOTS: config.root,
     LOCALMCP_INSTANCE_ID: instanceId, LOCAL_MCP_CLI_MANAGED: "1",
     ALLOW_WRITES: config.mode === "read" ? "0" : "1", ALLOW_SHELL: full, ALLOW_UNSAFE_SHELL: full,
-    ALLOW_AGENTS: full, ALLOW_APPLESCRIPT: "0", ALLOW_GUI: "0", ALLOW_SCREENSHOT: "0", ALLOW_OPEN: "0" });
+    ALLOW_AGENTS: full, ALLOW_APPLESCRIPT: "0", ALLOW_GUI: hyprland, ALLOW_SCREENSHOT: hyprland, ALLOW_OPEN: hyprland });
   process.env.LOCALMCP_RUNTIME_DIR = profileHome;
   process.chdir(config.root);
   const { httpServer, config: serverConfig } = await import("../server.js");
